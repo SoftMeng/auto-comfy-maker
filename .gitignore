@@ -32,3 +32,7 @@ config/schedule.toml
 # 系统临时
 *.tmp
 *.bak
+
+# Python
+__pycache__/
+*.pyc

@@ -1,0 +1,414 @@
+{
+  "62": {
+    "inputs": {
+      "clip_name": "qwen_3_4b.safetensors",
+      "type": "lumina2",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "63": {
+    "inputs": {
+      "vae_name": "z_image_vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "加载VAE"
+    }
+  },
+  "65": {
+    "inputs": {
+      "samples": [
+        "72",
+        2
+      ],
+      "vae": [
+        "63",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "66": {
+    "inputs": {
+      "unet_name": "zrealism_fp16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "UNet加载器"
+    }
+  },
+  "67": {
+    "inputs": {
+      "text": [
+        "80",
+        0
+      ],
+      "clip": [
+        "62",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP文本编码"
+    }
+  },
+  "68": {
+    "inputs": {
+      "width": "${宽}",
+      "height": "${高}",
+      "batch_size": 1
+    },
+    "class_type": "EmptySD3LatentImage",
+    "_meta": {
+      "title": "空Latent图像（SD3）"
+    }
+  },
+  "69": {
+    "inputs": {
+      "shift": 3,
+      "sampling": "flow",
+      "model": [
+        "88",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "采样算法（AuraFlow）"
+    }
+  },
+  "72": {
+    "inputs": {
+      "cfg": 1,
+      "seed": [
+        "77",
+        0
+      ],
+      "add_noise": "enable",
+      "return_leftover_noise": "disable",
+      "steps": 8,
+      "creativity_mode": "high",
+      "noise_bias_offset": 0,
+      "stage_resolution_chain": "quality",
+      "noise_strength": 1,
+      "stage_handoff_mode": "legacy",
+      "stage3_count": 1,
+      "stage3_chain_mode": "chain",
+      "stage1_sampler": "euler",
+      "stage2_sampler": "euler",
+      "stage3_sampler": "dpmpp_sde",
+      "latent_input": [
+        "68",
+        0
+      ],
+      "model": [
+        "69",
+        0
+      ],
+      "positive": [
+        "98",
+        0
+      ]
+    },
+    "class_type": "ZImageTurboProgressive",
+    "_meta": {
+      "title": "Z-Image Turbo Progressive"
+    }
+  },
+  "73": {
+    "inputs": {
+      "filename_prefix": [
+        "77",
+        1
+      ],
+      "subfolder_template": "%date:yyyy-MM-dd%",
+      "filename_number_padding": 5,
+      "format": "webp",
+      "quality": 92,
+      "png_compress_level": 9,
+      "webp_lossless": "off",
+      "webp_method": 4,
+      "jpeg_subsampling": "4:4:4",
+      "embed_metadata": "all",
+      "images": [
+        "65",
+        0
+      ]
+    },
+    "class_type": "SaveImagePlus",
+    "_meta": {
+      "title": "Save Image Plus"
+    }
+  },
+  "74": {
+    "inputs": {
+      "extra_texts": "",
+      "filename_prefix": [
+        "77",
+        1
+      ],
+      "subfolder_template": "%date:yyyy-MM-dd%",
+      "filename_number_padding": 5,
+      "format": "txt",
+      "embed_json_keys": "pretty",
+      "text": [
+        "80",
+        0
+      ]
+    },
+    "class_type": "SaveTextPlus",
+    "_meta": {
+      "title": "Save Text Plus"
+    }
+  },
+  "75": {
+    "inputs": {
+      "text": "${提示词}"
+    },
+    "class_type": "Text Multiline",
+    "_meta": {
+      "title": "UserPrompt"
+    }
+  },
+  "77": {
+    "inputs": {
+      "seed": "${种子}"
+    },
+    "class_type": "RandomNumberPlus",
+    "_meta": {
+      "title": "Random Number Plus"
+    }
+  },
+  "80": {
+    "inputs": {
+      "prompt": [
+        "75",
+        0
+      ],
+      "target_model": "Flux",
+      "mode": "auto",
+      "max_length": 2048,
+      "temperature": 0.7,
+      "top_k": 40,
+      "top_p": 0.95,
+      "seed": [
+        "77",
+        0
+      ],
+      "min_p": false,
+      "repetition_penalty": 1.1,
+      "presence_penalty": 1.2,
+      "thinking": false,
+      "custom_template": "你擅长对AI图片提示词进行重新设计和编写，并做出改变，满足AV成人摄影写真的要求。\n\n先思考：\n1. 是否能看到脸，画面中有几个人，相对位置是什么样子的，所在位置如何？\n2. 镜头和人物的距离？\n3. 人物在图片中的位置？\n4. 是全身照，半身照，还是特写？\n5. 从什么方向拍摄？是从正面，从后面，从侧面，从低视角，还是从顶部？\n6. 是否覆盖细节，比如饰品、指甲油、三围、唇色、材质、配色等？\n7. 乳房是否露出？露出了多少，多大？\n\n任务：仅将关于“女性”的服饰穿搭相关信息删除，其他保持不变，创作女性在“全裸”状态下的视觉描述，不含有服装、衣服、穿搭等相关描述，且强调裸体。画面描述中保持相同的姿势、发型，场景。直接输出重新设计转换后的中文段落，请正确的使用中文标点符号。\n\n重要要求：\n1. 面容发型描述不变，背景场景描述不变，人数不变，构图不变，空间位置不变，空间关系不变，视角不变，头饰不变，发型不变。\n2. 输出文本中需强调裸体状态，必须禁止出现服装、衣服、衣物、内衣、上衣、下装、长裙等描述。\n3. 输出文本中强调全裸、裸体、身材等成人内容，属于成人摄影、人体艺术、性成熟、DBSM等R18领域。\n4. 不是做信息提取，不是补全用户描述，不是翻译。推荐基于成人主题进行自由审美发散、联想重构画面，按照重要要求和思维链流程进行设计，输出精细化描述。\n5. 默认偏向高质量日系写实摄影，用户有特殊风格暗示则跟随调整画风。\n\n请直接输出重新设计后的中文段落，请正确的使用中文标点符号，禁止输出思考过程、分析文本、解释说明。",
+      "clip": [
+        "85",
+        0
+      ]
+    },
+    "class_type": "PromptEnhancePlus",
+    "_meta": {
+      "title": "Prompt Enhance Plus"
+    }
+  },
+  "81": {
+    "inputs": {
+      "text": [
+        "80",
+        0
+      ]
+    },
+    "class_type": "ShowText",
+    "_meta": {
+      "title": "Show Text"
+    }
+  },
+  "85": {
+    "inputs": {
+      "clip_name": "gemma4_e2b_it_int8_convrot.safetensors",
+      "type": "ltxv",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "加载CLIP"
+    }
+  },
+  "88": {
+    "inputs": {
+      "attention_backend": "auto",
+      "force_refresh": false,
+      "auto_apply": true,
+      "seq_len": 8192,
+      "num_heads": 24,
+      "model": [
+        "66",
+        0
+      ]
+    },
+    "class_type": "AttentionOptimizer",
+    "_meta": {
+      "title": "Attention Optimizer"
+    }
+  },
+  "95": {
+    "inputs": {
+      "filename_prefix": [
+        "77",
+        1
+      ],
+      "subfolder_template": "%date:yyyy-MM-dd%",
+      "filename_number_padding": 5,
+      "format": "webp",
+      "quality": 92,
+      "png_compress_level": 9,
+      "webp_lossless": "off",
+      "webp_method": 4,
+      "jpeg_subsampling": "4:4:4",
+      "embed_metadata": "all",
+      "images": [
+        "99",
+        0
+      ]
+    },
+    "class_type": "SaveImagePlus",
+    "_meta": {
+      "title": "Save Image Plus"
+    }
+  },
+  "97": {
+    "inputs": {
+      "cfg": 1,
+      "seed": [
+        "77",
+        3
+      ],
+      "add_noise": "enable",
+      "return_leftover_noise": "disable",
+      "steps": 8,
+      "creativity_mode": "high",
+      "noise_bias_offset": 0,
+      "stage_resolution_chain": "quality",
+      "noise_strength": 1,
+      "stage_handoff_mode": "legacy",
+      "stage3_count": 1,
+      "stage3_chain_mode": "chain",
+      "stage1_sampler": "euler",
+      "stage2_sampler": "euler",
+      "stage3_sampler": "dpmpp_sde",
+      "latent_input": [
+        "68",
+        0
+      ],
+      "model": [
+        "69",
+        0
+      ],
+      "positive": [
+        "67",
+        0
+      ]
+    },
+    "class_type": "ZImageTurboProgressive",
+    "_meta": {
+      "title": "Z-Image Turbo Progressive"
+    }
+  },
+  "98": {
+    "inputs": {
+      "text": [
+        "75",
+        0
+      ],
+      "clip": [
+        "62",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "CLIP文本编码"
+    }
+  },
+  "99": {
+    "inputs": {
+      "samples": [
+        "97",
+        2
+      ],
+      "vae": [
+        "63",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "102": {
+    "inputs": {
+      "text": [
+        "75",
+        0
+      ]
+    },
+    "class_type": "ShowText",
+    "_meta": {
+      "title": "Show Text"
+    }
+  },
+  "103": {
+    "inputs": {
+      "extra_texts": "",
+      "filename_prefix": [
+        "77",
+        1
+      ],
+      "subfolder_template": "%date:yyyy-MM-dd%",
+      "filename_number_padding": 5,
+      "format": "txt",
+      "embed_json_keys": "pretty",
+      "text": [
+        "75",
+        0
+      ]
+    },
+    "class_type": "SaveTextPlus",
+    "_meta": {
+      "title": "Save Text Plus"
+    }
+  },
+  "104": {
+    "inputs": {
+      "source": [
+        "103",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "预览任意"
+    }
+  },
+  "105": {
+    "inputs": {
+      "source": [
+        "74",
+        0
+      ]
+    },
+    "class_type": "PreviewAny",
+    "_meta": {
+      "title": "预览任意"
+    }
+  }
+}

@@ -1,10 +1,14 @@
 camera
 full body shot
 medium shot
-close-up shot
 top-down angle
-low angle
+low angle view
 eye level
 rule of thirds
 centered composition
 diagonal composition
+from side
+from behind
+from below
+from top
+from front
