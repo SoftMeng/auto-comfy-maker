@@ -30,7 +30,23 @@ templates/
 | `${width}` 或 `${宽}` | 整数 | 图片宽度（缺省 768） |
 | `${height}` 或 `${高}` | 整数 | 图片高度（缺省 1536） |
 
-英文 + 中文别名同时支持。模板里写哪种都行。
+英文 + 中文别名同时支持。模板里写哪种都行。**对每个维度，4 个别名（`${width}` / `${宽}` / `${height}` / `${高}`）都会被识别并替换。**
+
+## 宽高占位符
+
+`${width}` / `${height}` 是 daemon / generate 路径下用户指定的图片尺寸的注入点。
+
+**取值规则**：
+
+| 调用方传值 | 模板内替换为 |
+|---|---|
+| `--width W` / `--height H` | `W` / `H`（整数字面量） |
+| 环境变量 `AUTO_COMFY_DAEMON_WIDTH`（仅 daemon） | 解析后的 u32 |
+| 全缺位 | `DEFAULT_WIDTH` (768) / `DEFAULT_HEIGHT` (1536) |
+
+**8 倍数校验**：`validate_size()` 在 `substitute()` 内对最终值 warn——非 8 倍数触发 `tracing::warn!("size not a multiple of 8; ComfyUI may produce suboptimal latent")`，但**不阻断**提交，由 ComfyUI 自身决定是否接受。
+
+**模板编辑**：从 ComfyUI 导出 workflow 后，把"想注入尺寸的位置"写成 `${width}` / `${height}` 即可，与 positive_prompt / seed 占位符用法完全一致——0 行代码改动。
 
 ## 当前内置模板
 

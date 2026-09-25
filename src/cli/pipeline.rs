@@ -27,6 +27,20 @@ pub struct PipelineOpts {
     pub height: Option<u32>,
 }
 
+/// daemon 路径专用的尺寸参数（CLI > env > None）。
+/// 与 PipelineOpts 解耦——固定/自动两种模式都通过同一个 size 传入。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ImageSize {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl ImageSize {
+    pub const fn new(width: Option<u32>, height: Option<u32>) -> Self {
+        Self { width, height }
+    }
+}
+
 pub struct PipelineOutcome {
     pub combine_prompt: String,
     pub final_prompt: String,
@@ -81,7 +95,15 @@ pub async fn run_pipeline(
         });
     }
 
-    let workflow = build_workflow(config, project_root, &opts.template, &final_prompt, seed, opts.width, opts.height)?;
+    let workflow = build_workflow(
+        config,
+        project_root,
+        &opts.template,
+        &final_prompt,
+        seed,
+        opts.width,
+        opts.height,
+    )?;
     let image_path =
         Some(submit_and_download(config, &workflow, project_root, &final_prompt).await?);
 
@@ -99,13 +121,22 @@ pub async fn run_fixed_prompt(
     lang: Option<&str>,
     config: &AppConfig,
     project_root: &Path,
+    size: ImageSize,
 ) -> Result<PathBuf> {
     let resolved_lang = lang
         .and_then(Lang::parse)
         .unwrap_or_else(|| Lang::parse(&config.prompt.default_lang).unwrap_or(Lang::En));
     let pool = load_pool_for_lang(config, project_root, resolved_lang)?;
     let expanded = expand_prompt_placeholders(prompt, &pool, resolved_lang, seed);
-    let workflow = build_workflow(config, project_root, template, &expanded, seed, None, None)?;
+    let workflow = build_workflow(
+        config,
+        project_root,
+        template,
+        &expanded,
+        seed,
+        size.width,
+        size.height,
+    )?;
     submit_and_download(config, &workflow, project_root, &expanded).await
 }
 
@@ -151,19 +182,16 @@ pub fn expand_prompt_placeholders(
     out
 }
 
-fn pick_from_category(
-    pool: &LangAwarePool,
-    lang: Lang,
-    dim: &str,
-    seed: u64,
-) -> Option<String> {
+fn pick_from_category(pool: &LangAwarePool, lang: Lang, dim: &str, seed: u64) -> Option<String> {
     let bucket = pool.get(lang)?.get(dim)?;
     if bucket.is_empty() {
         return None;
     }
     // 确定性 LCG：seed 相同 → 选择相同；seed=0 用时间戳已经在上游做了
     let mut lcg: u64 = seed.wrapping_add(hash_dim(dim));
-    lcg = lcg.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    lcg = lcg
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
     let idx = (lcg >> 33) as usize % bucket.len();
     bucket.get_index(idx).cloned()
 }
@@ -192,15 +220,15 @@ mod tests {
     #[test]
     fn expand_replaces_known_dimension() {
         let dir = tempfile::tempdir().unwrap();
-        write_tag(dir.path(), "art_style.txt", &["watercolor", "oil painting", "ink wash"]);
+        write_tag(
+            dir.path(),
+            "art_style.txt",
+            &["watercolor", "oil painting", "ink wash"],
+        );
         let mut pool = LangAwarePool::new();
         pool.load_dir(Lang::En, dir.path()).unwrap();
-        let out = expand_prompt_placeholders(
-            "1girl, ${art_style}, masterpiece",
-            &pool,
-            Lang::En,
-            42,
-        );
+        let out =
+            expand_prompt_placeholders("1girl, ${art_style}, masterpiece", &pool, Lang::En, 42);
         assert!(!out.contains("${art_style}"));
         assert!(out.starts_with("1girl, "));
         assert!(out.ends_with(", masterpiece"));

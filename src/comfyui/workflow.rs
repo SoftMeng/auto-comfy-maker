@@ -27,7 +27,9 @@ const REQUIRED_PLACEHOLDERS: &[(&str, &[&str])] = &[
 /// 读取模板文件（按模板名）。template_name 不含扩展名。
 /// 加载时校验 4 个必需占位符，缺失则返回错误（防止把字面量"REPLACE_ME"漏改之类的回归）。
 pub fn read_template(project_root: &Path, template_name: &str) -> Result<String, TemplateError> {
-    let path = project_root.join("templates").join(format!("{template_name}.json"));
+    let path = project_root
+        .join("templates")
+        .join(format!("{template_name}.json"));
     if !path.exists() {
         return Err(TemplateError::NotFound(path.display().to_string()));
     }
@@ -65,6 +67,20 @@ fn validate_placeholders(text: &str) -> Vec<&'static str> {
 pub const DEFAULT_WIDTH: i64 = 768;
 pub const DEFAULT_HEIGHT: i64 = 1536;
 
+/// 检查宽高是否合法且为 8 的倍数。ComfyUI latent 在非 8 倍数时可能产生低质量输出，
+/// 但不阻断（仅 warn），由调用方决定是否继续。
+pub fn validate_size(width: i64, height: i64) {
+    if width <= 0 || height <= 0 {
+        tracing::warn!(width, height, "non-positive size; ComfyUI will reject");
+    } else if width % 8 != 0 || height % 8 != 0 {
+        tracing::warn!(
+            width,
+            height,
+            "size not a multiple of 8; ComfyUI may produce suboptimal latent"
+        );
+    }
+}
+
 pub fn substitute(
     template: &str,
     positive_prompt: &str,
@@ -78,10 +94,13 @@ pub fn substitute(
         .replace("${positive_prompt}", positive_prompt)
         .replace("${提示词}", positive_prompt);
     let seed_str = seed.to_string();
-    out = out.replace("${seed}", &seed_str).replace("${种子}", &seed_str);
+    out = out
+        .replace("${seed}", &seed_str)
+        .replace("${种子}", &seed_str);
     // 宽高：None 时用默认值，避免占位符字面量进入 ComfyUI 触发类型错误
     let w = width.unwrap_or(DEFAULT_WIDTH);
     let h = height.unwrap_or(DEFAULT_HEIGHT);
+    validate_size(w, h);
     let ws = w.to_string();
     let hs = h.to_string();
     out = out.replace("${width}", &ws).replace("${宽}", &ws);
@@ -117,7 +136,8 @@ mod tests {
     #[test]
     fn chinese_placeholders_compat() {
         // glmclaw 风格的 ${提示词}/${宽}/${高}/${种子} 与英文别名同时工作
-        const CHINESE: &str = r#"{"39":{"inputs":{"text":"${提示词}","seed":${种子},"width":${宽},"height":${高}}}}"#;
+        const CHINESE: &str =
+            r#"{"39":{"inputs":{"text":"${提示词}","seed":${种子},"width":${宽},"height":${高}}}}"#;
         let out = substitute(CHINESE, "长发美女", 7, Some(512), Some(768));
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert_eq!(v["39"]["inputs"]["text"], "长发美女");
@@ -147,6 +167,22 @@ mod tests {
         assert_eq!(v["39"]["inputs"]["height"], DEFAULT_HEIGHT);
         assert_eq!(v["39"]["inputs"]["text"], "x");
         assert_eq!(v["39"]["inputs"]["seed"], 7);
+    }
+
+    #[test]
+    fn validate_size_accepts_multiple_of_8() {
+        // 不应 panic；warn 只输出日志，无返回值断言
+        validate_size(1024, 768);
+        validate_size(768, 1536);
+    }
+
+    #[test]
+    fn validate_size_handles_non_multiple_of_8_without_panic() {
+        // 非 8 倍数仅 warn，不阻断——substitute 仍应正常替换
+        let out = substitute(TINY, "x", 1, Some(1023), Some(767));
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["39"]["inputs"]["width"], 1023);
+        assert_eq!(v["39"]["inputs"]["height"], 767);
     }
 
     #[test]

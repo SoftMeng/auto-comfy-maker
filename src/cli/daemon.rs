@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Args;
 
-use super::pipeline::{run_fixed_prompt, run_pipeline, PipelineOpts};
+use super::pipeline::{run_fixed_prompt, run_pipeline, ImageSize, PipelineOpts};
 use crate::config::AppConfig;
 use crate::scheduler::parse_cron;
 use crate::scheduler::persist::{
@@ -69,6 +69,14 @@ pub struct DaemonArgs {
 
     #[arg(long, default_value = "config/schedule.toml")]
     pub persist: PathBuf,
+
+    /// 生成图片宽度（px）。未指定时读环境变量 `AUTO_COMFY_DAEMON_WIDTH`，再未指定则走模板默认（768）。
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub width: Option<u32>,
+
+    /// 生成图片高度（px）。未指定时读环境变量 `AUTO_COMFY_DAEMON_HEIGHT`，再未指定则走模板默认（1536）。
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub height: Option<u32>,
 }
 
 enum Trigger {
@@ -84,11 +92,7 @@ pub async fn run(args: DaemonArgs, project_root: PathBuf) -> Result<()> {
     let config = AppConfig::load(&project_root.join("config")).context("load config")?;
 
     let trigger = build_trigger(&args)?;
-    println!(
-        "daemon started: mode={:?}, trigger={}",
-        args.mode,
-        describe_trigger(&trigger)
-    );
+    let size = ImageSize::new(args.width, args.height).resolve_env();
 
     let fixed_prompt = match args.mode {
         DaemonMode::Fixed => Some(load_fixed_prompt(&args)?),
@@ -110,6 +114,10 @@ pub async fn run(args: DaemonArgs, project_root: PathBuf) -> Result<()> {
         describe_trigger(&trigger)
     );
     println!("persist: {}", persist_path.display());
+    match (size.width, size.height) {
+        (Some(w), Some(h)) => println!("size: {w}x{h}"),
+        _ => println!("size: <template default>"),
+    }
     println!("press Ctrl-C to stop");
 
     // Watch channel for shutdown signal: sender writes `true` on Ctrl-C / SIGTERM,
@@ -225,6 +233,7 @@ pub async fn run(args: DaemonArgs, project_root: PathBuf) -> Result<()> {
                         fixed_prompt.as_deref(),
                         now,
                         task_interval,
+                        size,
                     ) => {
                         if let Err(e) = res {
                             tracing::error!(error = %e, "tick failed");
@@ -263,6 +272,8 @@ pub async fn run(args: DaemonArgs, project_root: PathBuf) -> Result<()> {
     Ok(())
 }
 
+// 单调用点的私有函数；参数虽多但语义独立，引入 TickContext 结构体得不偿失。
+#[allow(clippy::too_many_arguments)]
 async fn run_tick(
     args: &DaemonArgs,
     config: &AppConfig,
@@ -271,6 +282,7 @@ async fn run_tick(
     fixed_prompt: Option<&str>,
     now: chrono::DateTime<chrono::Local>,
     task_interval: Option<Duration>,
+    size: ImageSize,
 ) -> Result<()> {
     let tick_id = format!("tick-{}", now.format("%Y%m%d-%H%M%S"));
 
@@ -308,11 +320,19 @@ async fn run_tick(
                     println!("[{}] {}", record.id, p);
                     Ok(None)
                 } else {
-                    let tick_seed = (chrono::Utc::now().timestamp_subsec_nanos() as u64)
-                        .wrapping_add(i as u64);
-                    run_fixed_prompt(p, &args.template, tick_seed, args.lang.as_deref(), config, project_root)
-                        .await
-                        .map(|path| Some(path.display().to_string()))
+                    let tick_seed =
+                        (chrono::Utc::now().timestamp_subsec_nanos() as u64).wrapping_add(i as u64);
+                    run_fixed_prompt(
+                        p,
+                        &args.template,
+                        tick_seed,
+                        args.lang.as_deref(),
+                        config,
+                        project_root,
+                        size,
+                    )
+                    .await
+                    .map(|path| Some(path.display().to_string()))
                 }
             }
             DaemonMode::Auto => {
@@ -325,8 +345,8 @@ async fn run_tick(
                     template: args.template.clone(),
                     no_send: args.no_send,
                     use_refine: args.refine,
-                    width: None,
-                    height: None,
+                    width: size.width,
+                    height: size.height,
                 };
                 match run_pipeline(&opts, config, project_root).await {
                     Ok(outcome) => {
@@ -401,6 +421,27 @@ fn load_fixed_prompt(args: &DaemonArgs) -> Result<String> {
     anyhow::bail!("fixed mode requires --prompt or --prompt-file");
 }
 
+/// 三层覆盖：CLI flag > 环境变量 > None（None 时由模板 substitute() 走默认 768×1536）。
+/// 仅 daemon 路径生效（generate / batch 各自独立解析）。
+impl ImageSize {
+    pub(crate) fn resolve_env(self) -> Self {
+        let w = self
+            .width
+            .or_else(|| read_env_u32("AUTO_COMFY_DAEMON_WIDTH"));
+        let h = self
+            .height
+            .or_else(|| read_env_u32("AUTO_COMFY_DAEMON_HEIGHT"));
+        Self {
+            width: w,
+            height: h,
+        }
+    }
+}
+
+fn read_env_u32(key: &str) -> Option<u32> {
+    std::env::var(key).ok().and_then(|s| s.parse().ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,14 +483,30 @@ mod tests {
 
     #[test]
     fn task_interval_alone_is_allowed() {
-        assert!(parse_ok(&["x", "--mode", "fixed", "--prompt", "p", "--task-interval", "5s"]).is_ok());
+        assert!(parse_ok(&[
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--task-interval",
+            "5s"
+        ])
+        .is_ok());
     }
 
     #[test]
     fn interval_with_task_interval_rejected() {
         let r = parse_ok(&[
-            "x", "--mode", "fixed", "--prompt", "p",
-            "--interval", "1m", "--task-interval", "5s",
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--interval",
+            "1m",
+            "--task-interval",
+            "5s",
         ]);
         assert!(r.is_err(), "expected interval+task-interval to be rejected");
     }
@@ -457,8 +514,15 @@ mod tests {
     #[test]
     fn interval_with_cron_rejected() {
         let r = parse_ok(&[
-            "x", "--mode", "fixed", "--prompt", "p",
-            "--interval", "1m", "--cron", "0 * * * *",
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--interval",
+            "1m",
+            "--cron",
+            "0 * * * *",
         ]);
         assert!(r.is_err());
     }
@@ -466,8 +530,15 @@ mod tests {
     #[test]
     fn interval_with_at_rejected() {
         let r = parse_ok(&[
-            "x", "--mode", "fixed", "--prompt", "p",
-            "--interval", "1m", "--at", "2026-09-01T09:00:00+00:00",
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--interval",
+            "1m",
+            "--at",
+            "2026-09-01T09:00:00+00:00",
         ]);
         assert!(r.is_err());
     }
@@ -475,9 +546,107 @@ mod tests {
     #[test]
     fn cron_with_task_interval_rejected() {
         let r = parse_ok(&[
-            "x", "--mode", "fixed", "--prompt", "p",
-            "--cron", "0 * * * *", "--task-interval", "5s",
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--cron",
+            "0 * * * *",
+            "--task-interval",
+            "5s",
         ]);
         assert!(r.is_err());
+    }
+
+    // ===== size 参数测试 =====
+
+    /// clap value_parser 应拒绝 0
+    #[test]
+    fn cli_rejects_width_zero() {
+        let r = parse_ok(&[
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--task-interval",
+            "5s",
+            "--width",
+            "0",
+        ]);
+        assert!(r.is_err(), "expected --width 0 to be rejected");
+    }
+
+    /// clap value_parser 应拒绝负数（通过负号前缀的解析尝试）
+    #[test]
+    fn cli_rejects_negative_dim() {
+        let r = parse_ok(&[
+            "x",
+            "--mode",
+            "fixed",
+            "--prompt",
+            "p",
+            "--task-interval",
+            "5s",
+            "--height",
+            "-1",
+        ]);
+        assert!(r.is_err(), "expected --height -1 to be rejected");
+    }
+
+    /// CLI flag 优先于 env：env 设置但 CLI 也设置时，CLI 生效
+    #[test]
+    fn resolve_size_cli_over_env() {
+        // SAFETY: 测试串行，单线程
+        unsafe { std::env::set_var("AUTO_COMFY_DAEMON_WIDTH", "100") };
+        unsafe { std::env::set_var("AUTO_COMFY_DAEMON_HEIGHT", "200") };
+        let size = ImageSize::new(Some(1024), Some(768)).resolve_env();
+        assert_eq!(size.width, Some(1024));
+        assert_eq!(size.height, Some(768));
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_WIDTH") };
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_HEIGHT") };
+    }
+
+    /// CLI 缺位时 env 兜底
+    #[test]
+    fn resolve_size_env_used_when_cli_absent() {
+        unsafe { std::env::set_var("AUTO_COMFY_DAEMON_WIDTH", "512") };
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_HEIGHT") };
+        let size = ImageSize::default().resolve_env();
+        assert_eq!(size.width, Some(512));
+        assert_eq!(size.height, None);
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_WIDTH") };
+    }
+
+    /// 全部缺位返回 (None, None)
+    #[test]
+    fn resolve_size_all_absent() {
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_WIDTH") };
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_HEIGHT") };
+        let size = ImageSize::default().resolve_env();
+        assert_eq!(size.width, None);
+        assert_eq!(size.height, None);
+    }
+
+    /// env 值非法（无法 parse）时 fallback 到 None（不阻断）
+    #[test]
+    fn resolve_size_env_invalid_falls_back() {
+        unsafe { std::env::set_var("AUTO_COMFY_DAEMON_WIDTH", "not-a-number") };
+        let size = ImageSize::default().resolve_env();
+        assert_eq!(size.width, None);
+        assert_eq!(size.height, None);
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_WIDTH") };
+    }
+
+    /// 仅一个维度从 env 来，另一个从 CLI 来 → 各自独立
+    #[test]
+    fn resolve_size_mixed_sources() {
+        unsafe { std::env::set_var("AUTO_COMFY_DAEMON_HEIGHT", "1024") };
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_WIDTH") };
+        let size = ImageSize::new(Some(768), None).resolve_env();
+        assert_eq!(size.width, Some(768)); // CLI
+        assert_eq!(size.height, Some(1024)); // env
+        unsafe { std::env::remove_var("AUTO_COMFY_DAEMON_HEIGHT") };
     }
 }

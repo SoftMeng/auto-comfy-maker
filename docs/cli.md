@@ -54,12 +54,16 @@ cargo run -- generate \
 | `--count-per-tick` | | u32 | 1 | 每次触发生成张数 |
 | `--persist` | | path | `config/schedule.toml` | 任务持久化文件 |
 | `--lang` | `-l` | enum | `default_lang` | 输出语言：`zh` / `en` / `mixed` |
+| `--width` | | u32 | `<template default>` | 图片宽度（px）；未指定时读环境变量 `AUTO_COMFY_DAEMON_WIDTH` |
+| `--height` | | u32 | `<template default>` | 图片高度（px）；未指定时读环境变量 `AUTO_COMFY_DAEMON_HEIGHT` |
 
 **互斥规则**（clap `#[arg(conflicts_with)]` / `requires_if` 强制）：
 - `--interval` / `--cron` / `--at` 三选一。
 - `--prompt` 与 `--prompt-file` 互斥。
 - `--mode = fixed` 必须同时提供 `--prompt` 或 `--prompt-file`。
 - `--mode = auto` **禁止**提供 `--prompt` / `--prompt-file`。
+
+**宽高来源**（仅 daemon 生效；generate / batch 不读）：优先级 **CLI flag > 环境变量 > 模板默认**。环境变量名 `AUTO_COMFY_DAEMON_WIDTH` / `AUTO_COMFY_DAEMON_HEIGHT`（仅 `AUTO_COMFY_DAEMON_*` 前缀的尺寸变量被识别）。daemon 启动时一次性绑定，运行期不变。
 
 **示例**：
 
@@ -72,6 +76,10 @@ cargo run -- daemon --interval 1h --mode auto
 
 # 从文件加载 prompt
 cargo run -- daemon --interval 1h --mode fixed --prompt-file ./prompts/character.md
+
+# 指定生成宽高（CLI > env > 模板默认）
+cargo run -- daemon --interval 1h --mode fixed --prompt "长发美女在海边" \
+  --width 1024 --height 1536
 ```
 
 ### `tags`（标签管理）

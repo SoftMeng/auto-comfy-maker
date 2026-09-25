@@ -133,6 +133,32 @@ mode = "auto"
   └─ 第 4 次：标记 failed，停止重试
 ```
 
+## 宽高参数来源与覆盖
+
+daemon 支持 `--width` / `--height`（`u32`，>0），用于控制每 tick 生成图的尺寸。
+
+**覆盖优先级**（仅 daemon 路径生效，generate / batch 不读）：
+
+| 来源 | 说明 |
+|---|---|
+| CLI flag | `--width` / `--height`，最高优先级 |
+| 环境变量 | `AUTO_COMFY_DAEMON_WIDTH` / `AUTO_COMFY_DAEMON_HEIGHT`（CLI 缺位时兜底） |
+| 模板默认 | `DEFAULT_WIDTH × DEFAULT_HEIGHT` = 768 × 1536 |
+
+**校验**：值必须 >0；非 8 倍数仅 `tracing::warn!`（不阻断提交）。
+
+**生命周期**：daemon 启动时一次性解析并绑定到 `ImageSize`，每 tick 沿用同一对尺寸，运行期不变。如需调整尺寸，重启 daemon。
+
+**示例**：
+
+```bash
+# CLI 全指定
+cargo run -- daemon --interval 1h --mode auto --width 1024 --height 1536
+
+# 仅宽度走 env，高度用默认
+AUTO_COMFY_DAEMON_HEIGHT=1024 cargo run -- daemon --interval 1h --mode auto --width 768
+```
+
 ## 关键决策
 
 ### 决策 1：模式互斥而非组合

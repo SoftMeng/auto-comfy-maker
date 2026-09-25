@@ -132,21 +132,19 @@ impl AppConfig {
         let text = std::fs::read_to_string(&local_path)?;
         let local: toml::Value = toml::from_str(&text)?;
 
-        let mut base: toml::Value = toml::Value::try_from(&*self)
-            .map_err(|e| ConfigError::Invalid {
+        let mut base: toml::Value =
+            toml::Value::try_from(&*self).map_err(|e| ConfigError::Invalid {
                 field: "(serialize)".into(),
                 value: "AppConfig".into(),
                 reason: e.to_string(),
             })?;
 
         if let Some(local_table) = local.as_table() {
-            let base_table = base
-                .as_table_mut()
-                .ok_or_else(|| ConfigError::Invalid {
-                    field: "(root)".into(),
-                    value: "(non-table)".into(),
-                    reason: "local.toml must be a TOML table at root".into(),
-                })?;
+            let base_table = base.as_table_mut().ok_or_else(|| ConfigError::Invalid {
+                field: "(root)".into(),
+                value: "(non-table)".into(),
+                reason: "local.toml must be a TOML table at root".into(),
+            })?;
             for (key, local_val) in local_table {
                 // 段级 = 字段级合并：local 段中只列了要覆盖的字段
                 if let (Some(base_val), Some(local_inner)) =
@@ -311,11 +309,7 @@ default_lang = "en"
     #[test]
     fn local_rejects_invalid_toml() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("local.toml"),
-            "this is not valid toml [[[",
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("local.toml"), "this is not valid toml [[[").unwrap();
         let r = AppConfig::load(dir.path());
         assert!(r.is_err());
     }
